@@ -82,7 +82,7 @@
   const loginBackdrop=document.getElementById('loginBackdrop'),loginForm=document.getElementById('loginForm'),loginUsername=document.getElementById('loginUsername'),loginPassword=document.getElementById('loginPassword'),loginError=document.getElementById('loginError'),appShell=document.getElementById('appShell');
   appShell.classList.add('locked');
   function unlockApp(){loginBackdrop.classList.add('hidden');appShell.classList.remove('locked');appShell.removeAttribute('aria-hidden');navigate('dashboard');}
-  loginForm.addEventListener('submit',event=>{event.preventDefault();if(loginUsername.value.trim()==='cv3roster'&&loginPassword.value==='cvgcrn123'){sessionStorage.setItem('cv3Authenticated','true');unlockApp();}else{loginError.textContent='Incorrect username or password.';loginPassword.select();}});
+  loginForm.addEventListener('submit',event=>{event.preventDefault();if(loginUsername.value.trim()==='cv3'&&loginPassword.value==='dhlcv3'){sessionStorage.setItem('cv3Authenticated','true');unlockApp();}else{loginError.textContent='Incorrect username or password.';loginPassword.select();}});
   if(sessionStorage.getItem('cv3Authenticated')==='true')unlockApp();else setTimeout(()=>loginUsername.focus(),50);
   document.querySelectorAll('.nav-item').forEach(button=>button.addEventListener('click',()=>navigate(button.dataset.page)));
   document.getElementById('applyFilters').addEventListener('click',applyFilters);
