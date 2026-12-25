@@ -26,21 +26,18 @@
   }
   function render(records){
     const kpis=[
-      ['Total employees',records.length,'Roster records','♧'],
+      ['Total employees',records.length,'Total Employees include Terms and On leave employees.','♧'],
       ['Active employees',records.filter(CV3Data.isActive).length,'Employment status','✓'],
-      ['Supervisors',CV3Data.unique(records.map(e=>e._supervisor)).length,'Reporting groups','♧'],
-      ['Managers',new Set(records.flatMap(e=>[CV3Data.displayName(e['Level 4']),CV3Data.displayName(e['Level 3'])]).filter(Boolean)).size,'Level 4 + Level 3','⌂'],
-      ['Cost centers',CV3Data.unique(records.map(e=>e._cost||e._costName)).length,'Assigned work areas','▧'],
-      ['Shifts',CV3Data.unique(records.map(e=>e._shift)).length,'Roster shift codes','◷']
+      ['Employees Termed (T)',records.filter(e=>/^t(?:erminated)?$/i.test(String(e._status||e['CV3 Employment Status']||e.EmploymentStatus||'').trim())).length,'Employment status','×'],
+      ['On Leave Employees',records.filter(e=>/^(?:l|leave|on\s*leave)$/i.test(String(e._status||e['CV3 Employment Status']||e.EmploymentStatus||'').trim())).length,'Employment status','◷']
     ];
     document.getElementById('kpiGrid').innerHTML=kpis.map(([name,value,meta,symbol])=>`<article class="kpi-card"><div class="kpi-label">${name}<span class="kpi-symbol">${symbol}</span></div><div class="kpi-number">${value.toLocaleString()}</div><div class="kpi-meta">${meta}</div></article>`).join('');
     const root=document.getElementById('dashboardCharts');
     root.innerHTML=card('Employees by supervisor','Select a team to filter the roster.',records,barChart(records,e=>e._supervisor||'Not specified','Employees by supervisor'),'wide')+
       card('Employees by cost center','Assignments from CostCenterName.',records,barChart(records,e=>e._costName||e._cost||'Not specified','Employees by cost center'),'wide')+
       card('Employees by shift','Select a shift code to filter the roster.',records,donutChart(records))+
-      card('Employees by job title','Role mix in the current roster.',records,barChart(records,e=>e.JobTitle||'Not specified','Employees by job title'))+
-      card('Employees by organizational role','Roster assignments by the highest populated role.',records,barChart(records,e=>e._level,'Employees by organizational role'));
-    root.querySelectorAll('.chart-card').forEach((chart,index)=>{const field=['supervisor','cost','shift','job','level'][index];bindChartClicks(chart,field);});
+      card('Employees by job title','Role mix in the current roster.',records,barChart(records,e=>e.JobTitle||'Not specified','Employees by job title'));
+    root.querySelectorAll('.chart-card').forEach((chart,index)=>{const field=['supervisor','cost','shift','job'][index];bindChartClicks(chart,field);});
   }
   window.CV3Dashboard={render};
 })();

@@ -2,15 +2,15 @@
 (function(){
   'use strict';
   let rawEmployees=[],employees=[],draftFilters={},activeFilters={},sourceLabel='',lastLoaded=null,sourceModified=null,retainedFileHandle=null,toastTimer;
-  const filterIds={supervisor:'filterSupervisor',shift:'filterShift',cost:'filterCostCenter',job:'filterJobTitle',status:'filterStatus',level:'filterLevel'};
+  const filterIds={supervisor:'filterSupervisor',shift:'filterShift',cost:'filterCostCenter',job:'filterJobTitle',status:'filterStatus'};
   const titles={dashboard:'Workforce overview',orgchart:'Organization chart',directory:'Employee directory',supervisors:'Supervisor view',shifts:'Shift analysis'};
   const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const initials=name=>String(name||'?').trim().split(/\s+/).slice(0,2).map(p=>p[0]||'').join('').toUpperCase()||'?';
   function toast(message){const element=document.getElementById('toast');element.textContent=message;element.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>element.classList.remove('show'),3700);}
   function setNotice(message,visible=true){const el=document.getElementById('dataNotice');el.querySelector('span:nth-child(2)').innerHTML=message;el.hidden=!visible;}
   function populateFilters(){
-    const values={supervisor:CV3Data.unique(employees.map(e=>e._supervisor)),shift:CV3Data.unique(employees.map(e=>e._shift)),cost:CV3Data.unique(employees.map(e=>e._costName||'Cost center name not specified')),job:CV3Data.unique(employees.map(e=>e.JobTitle)),status:CV3Data.unique(employees.map(e=>CV3Data.statusLabel(e._status))),level:CV3Data.unique(employees.map(e=>e._level))};
-    for(const [key,id] of Object.entries(filterIds)){const select=document.getElementById(id),old=draftFilters[key]||'',options=values[key].map(value=>({value,label:key==='shift'?`Shift ${value}`:value}));select.innerHTML=`<option value="">All ${key==='cost'?'cost centers':key==='job'?'job titles':key==='level'?'organizational roles':key==='status'?'statuses':key==='shift'?'shifts':'supervisors'}</option>`+options.map(option=>`<option value="${esc(option.value)}">${esc(option.label)}</option>`).join('');select.value=options.some(option=>option.value===old)?old:'';draftFilters[key]=select.value;}
+    const values={supervisor:CV3Data.unique(employees.map(e=>e._supervisor)),shift:CV3Data.unique(employees.map(e=>e._shift)),cost:CV3Data.unique(employees.map(e=>e._costName||'Cost center name not specified')),job:CV3Data.unique(employees.map(e=>e.JobTitle)),status:CV3Data.unique(employees.map(e=>CV3Data.statusLabel(e._status)))};
+    for(const [key,id] of Object.entries(filterIds)){const select=document.getElementById(id),old=draftFilters[key]||'',options=values[key].map(value=>({value,label:key==='shift'?`Shift ${value}`:value}));select.innerHTML=`<option value="">All ${key==='cost'?'cost centers':key==='job'?'job titles':key==='status'?'statuses':key==='shift'?'shifts':'supervisors'}</option>`+options.map(option=>`<option value="${esc(option.value)}">${esc(option.label)}</option>`).join('');select.value=options.some(option=>option.value===old)?old:'';draftFilters[key]=select.value;}
   }
   function getFiltered(){
     return employees.filter(e=>{
@@ -19,7 +19,6 @@
       if(activeFilters.cost&&(e._costName||'Cost center name not specified')!==activeFilters.cost)return false;
       if(activeFilters.job&&e.JobTitle!==activeFilters.job)return false;
       if(activeFilters.status&&CV3Data.statusLabel(e._status)!==activeFilters.status)return false;
-      if(activeFilters.level&&e._level!==activeFilters.level)return false;
       return true;
     });
   }
@@ -75,8 +74,8 @@
     catch(error){if(manual)throw new Error('Automatic data.csv access is blocked or unavailable. Select the roster with “Load / Update CSV”.');setNotice('<b>Local CSV access is blocked by this browser.</b> Choose data.csv with <b>Load / Update CSV</b>. No browser security settings need to be changed.',true);}
   }
   function showEmployee(employee){
-    const fields=[['Employee ID',employee.FusionId],['Global ID',employee.GlobalId],['Email',employee.Email],['Supervisor',employee._supervisor],['Supervisor ID',employee.SupervisorFusionId],['CV3 Shifts',employee._shift],['CV3 Employment Status',employee._status],['CV3 Employment Type',employee._employmentType],['Job code',employee.JobCode],['Job title',employee.JobTitle]];
-    document.getElementById('modalContent').innerHTML=`<div class="modal-employee-head"><span class="avatar">${esc(initials(employee._name))}</span><div><h2 id="modalTitle">${esc(employee._name||'Name missing')}</h2><p>${esc(employee.JobTitle||'Job title not specified')} · ${esc(employee._supervisor||'Supervisor not specified')}</p></div></div><div class="modal-data-grid">${fields.map(([name,value])=>`<div class="modal-data-field"><small>${esc(name)}</small><b>${esc(value||'—')}</b></div>`).join('')}</div><div class="modal-actions"><button class="button button-primary" id="downloadEmployeeCsv">↓ Download employee CSV</button><button class="button button-secondary" id="closeEmployee">Close</button></div>`;
+    const fields=[['Employee ID',employee.FusionId],['Global ID',employee.GlobalId],['Email',employee.Email],['Contact Number',employee._contactNumber||employee.ContactNumber],['Supervisor',employee._supervisor],['Supervisor ID',employee.SupervisorFusionId],['CV3 Shifts',employee._shift],['CV3 Employment Status',employee._status],['CV3 Employment Type',employee._employmentType],['Job code',employee.JobCode],['Job title',employee.JobTitle]];
+    document.getElementById('modalContent').innerHTML=`<div class="modal-employee-head"><span class="avatar">${esc(initials(employee._name))}</span><div><h2 id="modalTitle">${esc(employee._name||'Name missing')}</h2><p><span>${esc(employee.JobTitle||'Job title not specified')}</span><span>${esc(employee._supervisor||'Supervisor not specified')}</span><span>Contact: ${esc(employee._contactNumber||'Not provided')}</span></p></div></div><div class="modal-data-grid">${fields.map(([name,value])=>`<div class="modal-data-field"><small>${esc(name)}</small><b>${esc(value||'—')}</b></div>`).join('')}</div><div class="modal-actions"><button class="button button-primary" id="downloadEmployeeCsv">↓ Download employee CSV</button><button class="button button-secondary" id="closeEmployee">Close</button></div>`;
     document.getElementById('modalBackdrop').hidden=false;document.getElementById('downloadEmployeeCsv').addEventListener('click',()=>{const safeName=(employee._name||'employee').normalize('NFKD').replace(/[^a-zA-Z0-9]+/g,'-').replace(/^-|-$/g,'')||'employee';CV3Data.downloadCSV([employee],CV3Data.fields,`cv3-${safeName}-${employee.FusionId||'record'}.csv`);toast(`Downloaded CSV for ${employee._name||'employee'}.`);});document.getElementById('closeEmployee').addEventListener('click',()=>document.getElementById('modalBackdrop').hidden=true);
   }
   const loginBackdrop=document.getElementById('loginBackdrop'),loginForm=document.getElementById('loginForm'),loginUsername=document.getElementById('loginUsername'),loginPassword=document.getElementById('loginPassword'),loginError=document.getElementById('loginError'),appShell=document.getElementById('appShell');

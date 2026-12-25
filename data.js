@@ -1,7 +1,7 @@
 /* Native CSV parsing, employee normalization, filtering and export helpers. */
 (function(){
   'use strict';
-  const fields=['FusionId','GlobalId','EmployeeName','Email','EmploymentStatus','EmploymentType','WorkerCategory','Location','JobCode','JobTitle','JobEntryDate','UnionCode','Shift','SupervisorFusionId','SupervisorName','CostCenter','CostCenterName','ServiceDate','HireDate','RehireDate','TermDate','LastUpdatedDateTime','DistinctEmployee','Sr. Manager','Manager','Supervisor','Lead','CV3 Shifts','CV3 Employment Status','CV3 Employment Type','Level 4','Level 3','Level 2','Level 1'];
+  const fields=['FusionId','GlobalId','EmployeeName','Email','EmploymentStatus','EmploymentType','WorkerCategory','Location','JobCode','JobTitle','JobEntryDate','UnionCode','Shift','SupervisorFusionId','SupervisorName','CostCenter','CostCenterName','ServiceDate','HireDate','RehireDate','TermDate','LastUpdatedDateTime','DistinctEmployee','Sr. Manager','Manager','Supervisor','Lead','CV3 Shifts','CV3 Employment Status','CV3 Employment Type','ContactNumber','Level 4','Level 3','Level 2','Level 1'];
   function parseCSV(text){
     const rows=[];let row=[],field='',quoted=false,afterQuote=false;
     for(let i=0;i<text.length;i++){
@@ -28,6 +28,9 @@
     return rows.map((cells,rowIndex)=>{
       const record={};
       for(const name of fields){const idx=headerIndex.get(name.toLowerCase());record[name]=idx===undefined?'':String(cells[idx]??'').trim();}
+      const contactHeaders=['contact number','contactnumber','contact no','phone','phone number','phonenumber','telephone','telephone number','mobile','mobile number','mobile phone','business phone','work phone'];
+      const contactIndex=contactHeaders.map(name=>headerIndex.get(name)).find(index=>index!==undefined);
+      record.ContactNumber=contactIndex===undefined?'':String(cells[contactIndex]??'').trim();
       record['Level 4']=record['Level 4']||record['Sr. Manager']||'';
       record['Level 3']=record['Level 3']||record.Manager||'';
       record['Level 2']=record['Level 2']||record.Supervisor||record.SupervisorName||'';
@@ -42,7 +45,7 @@
     const status=String(record['CV3 Employment Status']||record.EmploymentStatus||'').trim();
     const employmentType=String(record['CV3 Employment Type']||record.EmploymentType||'').trim();
     const level=record['Level 1']&&record['Level 1'].toUpperCase()!=='NA'?'Agents':record['Level 2']?'Supervisor':record['Level 3']?'Manager':record['Level 4']?'Sr. Manager':'Unassigned';
-    const e={...record,_index:index,_name:displayName(record.EmployeeName),_supervisor:displayName(record.SupervisorName),_shift:String(record['CV3 Shifts']||record.Shift||'').trim(),_status:status,_employmentType:employmentType,_cost:record.CostCenter||'',_costName:record.CostCenterName||'',_level:level,_levelName:displayName(record['Level 1']&&record['Level 1'].toUpperCase()!=='NA'?record['Level 1']:record['Level 2']||record['Level 3']||record['Level 4']||'Unassigned')};
+    const e={...record,_index:index,_name:displayName(record.EmployeeName),_supervisor:displayName(record.SupervisorName),_shift:String(record['CV3 Shifts']||record.Shift||'').trim(),_status:status,_employmentType:employmentType,_contactNumber:String(record.ContactNumber||'').trim(),_cost:record.CostCenter||'',_costName:record.CostCenterName||'',_level:level,_levelName:displayName(record['Level 1']&&record['Level 1'].toUpperCase()!=='NA'?record['Level 1']:record['Level 2']||record['Level 3']||record['Level 4']||'Unassigned')};
     return e;
   }
   function unique(values){return [...new Set(values.filter(value=>String(value??'').trim()!==''))].sort((a,b)=>String(a).localeCompare(String(b),undefined,{numeric:true,sensitivity:'base'}));}
