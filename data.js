@@ -1,7 +1,7 @@
 /* Native CSV parsing, employee normalization, filtering and export helpers. */
 (function(){
   'use strict';
-  const fields=['FusionId','GlobalId','EmployeeName','Email','EmploymentStatus','EmploymentType','WorkerCategory','Location','JobCode','JobTitle','JobEntryDate','UnionCode','Shift','SupervisorFusionId','SupervisorName','CostCenter','CostCenterName','ServiceDate','HireDate','RehireDate','TermDate','LastUpdatedDateTime','DistinctEmployee','Sr. Manager','Manager','Supervisor','Lead','CV3 Shifts','CV3 Employment Status','CV3 Employment Type','ContactNumber','Level 4','Level 3','Level 2','Level 1'];
+  const fields=['FusionId','GlobalId','EmployeeName','Email','EmploymentStatus','EmploymentType','WorkerCategory','Location','JobCode','JobTitle','JobEntryDate','UnionCode','Shift','SupervisorFusionId','SupervisorName','CostCenter','CostCenterName','ServiceDate','HireDate','RehireDate','TermDate','LastUpdatedDateTime','DistinctEmployee','Sr. Manager','Manager','Supervisor','Lead','Lead_Agent','CV3 Shifts','CV3 Employment Status','CV3 Employment Type','ContactNumber','Level 4','Level 3','Level 2','Level 1'];
   function parseCSV(text){
     const rows=[];let row=[],field='',quoted=false,afterQuote=false;
     for(let i=0;i<text.length;i++){

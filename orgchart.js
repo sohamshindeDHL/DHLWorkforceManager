@@ -6,6 +6,54 @@
   const esc=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
   const keyOf=(level,name,parent)=>`${parent}/${level}:${name}`;
   function cleanLevel(record,level){const value=CV3Data.displayName(record[`Level ${level}`]);return !value||value.toUpperCase()==='NA'?'':value;}
+  function normalizeLeadName(value){
+    const name=CV3Data.displayName(value).trim();
+    const comma=name.indexOf(',');
+    const reordered=comma>=0?`${name.slice(comma+1)} ${name.slice(0,comma)}`:name;
+    return reordered.toLowerCase().replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+  }
+  function displayLeadName(value){const name=CV3Data.displayName(value).trim();const comma=name.indexOf(',');return comma>=0?`${name.slice(comma+1).trim()} ${name.slice(0,comma).trim()}`:name;}
+  function employeeNode(employee,parent){return{key:`${parent.key}/employee:${employee.FusionId||'missing'}:${employee._index}`,name:employee._name||'Name missing',level:0,type:'employee',employee,employees:[employee],children:[],parent,depth:4};}
+  function leadGroupNode({name,leadEmployee=null,employees},parentKey){
+    const node={key:keyOf(1,name,parentKey),name,level:1,type:'group',employees,leadEmployee,children:[],parent:null,depth:3};
+    node.children=employees.slice().sort((a,b)=>String(a._name).localeCompare(String(b._name),undefined,{sensitivity:'base'})).map(employee=>employeeNode(employee,node));
+    for(const child of node.children)child.parent=node;
+    return node;
+  }
+  function makeLeadTeams(items,parentKey){
+    const leads=items.filter(e=>String(e.Lead_Agent||'').trim().toLowerCase()==='lead');
+    const agents=items.filter(e=>String(e.Lead_Agent||'').trim().toLowerCase()!=='lead');
+    const leadByName=new Map();
+    const buckets=new Map(leads.map(lead=>{const bucket={lead,agents:[]};leadByName.set(normalizeLeadName(lead._name),bucket);return[lead._index,bucket];}));
+    const assignedBuckets=new Map();
+    const unassignedActive=[],termed=[],otherUnassigned=[];
+    for(const agent of agents){
+      const leadName=String(agent.Lead||'').trim();
+      const status=CV3Data.statusLabel(agent._status).toLowerCase();
+      if(status==='terminated'){
+        termed.push(agent);
+        continue;
+      }
+      const match=leadByName.get(normalizeLeadName(leadName));
+      if(match)match.agents.push(agent);
+      else if(!leadName||/^na$/i.test(leadName)){
+        if(CV3Data.isActive(agent))unassignedActive.push(agent);
+        else otherUnassigned.push(agent);
+      }
+      else{
+        const groupName=displayLeadName(leadName)||'Unassigned Lead';
+        if(!assignedBuckets.has(groupName))assignedBuckets.set(groupName,[]);
+        assignedBuckets.get(groupName).push(agent);
+      }
+    }
+    const groups=[...buckets.values()].map(({lead,agents:team})=>({name:lead._name||'Lead name missing',leadEmployee:lead,employees:team}));
+    for(const [name,team] of assignedBuckets)groups.push({name,leadEmployee:null,employees:team});
+    if(unassignedActive.length)groups.push({name:'Active employees',leadEmployee:null,employees:unassignedActive});
+    if(termed.length)groups.push({name:'Termed employees',leadEmployee:null,employees:termed});
+    if(otherUnassigned.length)groups.push({name:'Other employment status',leadEmployee:null,employees:otherUnassigned});
+    if(!groups.length)groups.push({name:'Active employees',leadEmployee:null,employees:agents});
+    return groups.map(group=>leadGroupNode(group,parentKey));
+  }
   function makeLevel(items,level,parentKey){
     const grouped=level===2
       ?CV3Data.groupBy(items,e=>`${e.SupervisorFusionId||'No Supervisor ID'}||${cleanLevel(e,2)||e._supervisor||'Unassigned · Level 2'}`)
@@ -13,10 +61,9 @@
     return [...grouped].sort((a,b)=>a[0].localeCompare(b[0],undefined,{sensitivity:'base'})).map(([groupKey,group])=>{
       const name=level===2?(cleanLevel(group[0],2)||group[0]._supervisor||'Unassigned · Level 2'):groupKey;
       const key=keyOf(level,name,parentKey);const node={key,name,level,type:'group',employees:group,children:[],parent:null,depth:5-level};
-      if(level>1)node.children=makeLevel(group,level-1,key);
-      else{
-        node.children=group.slice().sort((a,b)=>String(a._name).localeCompare(String(b._name),undefined,{sensitivity:'base'})).map(e=>({key:`${key}/employee:${e.FusionId||'missing'}:${e._index}`,name:e._name||'Name missing',level:0,type:'employee',employee:e,employees:[e],children:[],parent:node,depth:4}));
-      }
+      if(level===2&&records.some(e=>String(e.Lead_Agent||'').trim()!==''))node.children=makeLeadTeams(group,key);
+      else if(level>1)node.children=makeLevel(group,level-1,key);
+      else node.children=group.slice().sort((a,b)=>String(a._name).localeCompare(String(b._name),undefined,{sensitivity:'base'})).map(e=>employeeNode(e,node));
       for(const child of node.children)child.parent=node;
       return node;
     });
@@ -32,22 +79,32 @@
   function positions(){
     const visible=visibleNodes(tree),map=new Map(),supervisors=[];
     const collect=node=>{if(node.type==='group'&&node.level===2)supervisors.push(node);node.children.forEach(collect);};collect(tree);
-    const lanes=new Map(supervisors.map((node,index)=>[node.key,index]));
-    const width=Math.max(650,START_X*2+Math.max(1,supervisors.length)*(W+GAP_X)-GAP_X);
-    const laneStart=Math.max(START_X,(width-(supervisors.length*W+Math.max(0,supervisors.length-1)*GAP_X))/2);
+    let laneIndex=0;const branchLanes=new Map(),supervisorLanes=new Map();
+    for(const supervisor of supervisors){
+      const groups=supervisor.children;
+      const first=laneIndex;
+      for(const group of groups)branchLanes.set(group.key,laneIndex++);
+      supervisorLanes.set(supervisor.key,groups.length?{first,last:laneIndex-1}:null);
+    }
+    const laneCount=Math.max(1,laneIndex);
+    const width=Math.max(650,START_X*2+laneCount*(W+GAP_X)-GAP_X);
+    const laneStart=Math.max(START_X,(width-(laneCount*W+Math.max(0,laneCount-1)*GAP_X))/2);
+    const laneX=index=>laneStart+index*(W+GAP_X);
     const rowPitch=H+GAP_Y;
     for(const node of visible){
-      let laneNode=node;
-      while(laneNode&&!(laneNode.type==='group'&&laneNode.level===2))laneNode=laneNode.parent;
-      const lane=laneNode?lanes.get(laneNode.key)??0:0;
-      let x=laneStart+lane*(W+GAP_X),y=START_Y;
+      let x=(width-W)/2,y=START_Y;
       if(node.type==='root'||node.level===4||node.level===3)x=(width-W)/2;
       if(node.level===3)y=START_Y+rowPitch;
-      if(node.level===2)y=START_Y+rowPitch*2;
-      if(node.level===1)y=START_Y+rowPitch*3;
+      if(node.level===2){
+        y=START_Y+rowPitch*2;
+        const laneRange=supervisorLanes.get(node.key);
+        if(laneRange)x=(laneX(laneRange.first)+laneX(laneRange.last))/2;
+      }
+      if(node.level===1){x=laneX(branchLanes.get(node.key)??0);y=START_Y+rowPitch*3;}
       if(node.type==='employee'){
         const team=node.parent?.employees||[];
         const index=team.findIndex(employee=>employee._index===node.employee._index);
+        x=laneX(branchLanes.get(node.parent?.key)??0);
         y=START_Y+rowPitch*4+Math.max(0,index)*(EMP_H+9);
       }
       map.set(node.key,{x,y,node});
@@ -55,7 +112,7 @@
     const maxBottom=visible.reduce((bottom,node)=>{const point=map.get(node.key);return Math.max(bottom,point.y+(node.type==='employee'?EMP_H:H));},0);
     return{visible,map,width,height:maxBottom+START_Y};
   }
-  function isSearchMatch(node){if(!searchText)return false;const q=searchText.toLowerCase();return node.type==='employee'&&[node.name,node.employee.JobTitle,node.employee._supervisor,node.employee.FusionId,node.employee.GlobalId].some(v=>String(v||'').toLowerCase().includes(q));}
+  function isSearchMatch(node){if(!searchText)return false;const q=searchText.toLowerCase(),employee=node.type==='employee'?node.employee:node.leadEmployee;return Boolean(employee&&[node.name,employee.JobTitle,employee._supervisor,employee.FusionId,employee.GlobalId].some(v=>String(v||'').toLowerCase().includes(q)));}
   function render(nextRecords){
     if(Array.isArray(nextRecords))records=nextRecords;
     const svg=document.getElementById('orgSvg'),viewport=document.getElementById('orgViewport'),empty=document.querySelector('.chart-empty');
@@ -72,9 +129,10 @@
   }
   function isHighlighted(node){if(!searchText)return false;let current=node;while(current){if(isSearchMatch(current))return true;current=current.parent;}return false;}
   function drawNode(node,point){
-    const {x,y}=point,isEmployee=node.type==='employee',level=node.level,accent=isEmployee?'#8c8c8c':level===4?'#333333':level===3?'#8c8c8c':level===2?'#ffcc00':'#b8b8b8',selected=selectedKey===node.key,match=isSearchMatch(node),nodeHeight=isEmployee?EMP_H:H;
-    const subtitle=isEmployee?(node.employee.JobTitle||'Job title not specified'):(level?CV3Data.levelLabel(level).toUpperCase():'WORKFORCE');
-    const count=node.type==='employee'?'':level===2?`${node.employees.length} reports · ${node.employees.length} total`:`${node.employees.length} employee${node.employees.length===1?'':'s'}`;
+    const {x,y}=point,isEmployee=node.type==='employee',level=node.level,accent=isEmployee?'#8c8c8c':node.leadEmployee?'#006443':level===3&&normalizeLeadName(node.name)==='derrick holland'?'#D40511':level===4?'#333333':level===3?'#8c8c8c':level===2?'#ffcc00':'#b8b8b8',selected=selectedKey===node.key,match=isSearchMatch(node),nodeHeight=isEmployee?EMP_H:H;
+    const subtitle=isEmployee?(node.employee.JobTitle||'Job title not specified'):(node.leadEmployee?'TEAM LEAD':node.name.toLowerCase()==='open position'?'LEAD VACANCY':node.name.toLowerCase()==='termed employees'?'TERMINATED AGENTS':node.name.toLowerCase()==='active employees'?'NO LEAD ASSIGNED':level?'AGENT TEAM':'WORKFORCE');
+    const leadCount=node.children.filter(child=>child.leadEmployee).length,branchEmployeeCount=node.children.reduce((sum,child)=>sum+child.employees.length,0),activeCount=node.employees.filter(CV3Data.isActive).length,termedCount=node.employees.filter(employee=>CV3Data.statusLabel(employee._status).toLowerCase()==='terminated').length;
+    const count=node.type==='employee'?'':node.leadEmployee?`${node.employees.length} agent${node.employees.length===1?'':'s'}`:level===2&&leadCount?`${leadCount} lead${leadCount===1?'':'s'} · ${branchEmployeeCount} agents`:level===2&&node.children.length?`${activeCount} active · ${termedCount} termed`:level===2?`${node.employees.length} reports · ${node.employees.length} total`:`${node.employees.length} employee${node.employees.length===1?'':'s'}`;
     const detail=isEmployee?`${node.employee._shift||'Shift not specified'} · ${CV3Data.statusLabel(node.employee._status)}`:`${CV3Data.unique(node.employees.map(e=>e._supervisor)).length} supervisor${CV3Data.unique(node.employees.map(e=>e._supervisor)).length===1?'':'s'} · ${CV3Data.unique(node.employees.map(e=>e._shift)).length} shifts`;
     const shownName=node.name.length>28?node.name.slice(0,26)+'…':node.name;
     const more=node.children.length>0,expandedNow=expanded.has(node.key),toggle=more?`<circle class="node-toggle" data-key="${esc(node.key)}" cx="${W-14}" cy="13" r="9"/><text class="node-toggle-text" x="${W-14}" y="17" text-anchor="middle">${expandedNow?'−':'+'}</text>`:'';
@@ -87,18 +145,19 @@
   function showDetails(node){
     const panel=document.getElementById('employeeDetail');if(!node){panel.innerHTML='<div class="detail-empty"><span class="detail-icon">♧</span><b>Employee details</b><p>Select an employee or reporting group on the chart.</p></div>';return;}
     if(node.type==='employee'){
-      const e=node.employee,details=[['Employee ID',e.FusionId],['Global ID',e.GlobalId],['Email',e.Email],['Supervisor',e._supervisor],['Supervisor ID',e.SupervisorFusionId],['CV3 Shift',e._shift],['CV3 Employment Status',CV3Data.statusLabel(e._status)],['CV3 Employment Type',e._employmentType],['Job Title',e.JobTitle]];
+      const e=node.employee,details=[['Employee ID',e.FusionId],['Global ID',e.GlobalId],['Email',e.Email],['Supervisor',e._supervisor],['Contact Number',e._contactNumber],['Lead / Agent',e.Lead_Agent],['CV3 Shift',e._shift],['CV3 Employment Status',CV3Data.statusLabel(e._status)],['CV3 Employment Type',e._employmentType],['Job Title',e.JobTitle]];
       panel.innerHTML=`<div class="detail-person-top"><span class="avatar">${esc(initials(e._name))}</span><h3>${esc(e._name||'Name missing')}</h3><p>${esc(e.JobTitle||'Job title not specified')}</p></div><div class="detail-fields">${details.map(([label,value])=>`<div class="detail-field"><small>${esc(label)}</small><b>${esc(value||'—')}</b></div>`).join('')}</div><button class="button button-secondary detail-action" id="chartEmployeeDirectory">Open directory record</button>`;
       document.getElementById('chartEmployeeDirectory').addEventListener('click',()=>CV3App.showEmployee(e));return;
     }
-    const employees=node.employees,reporters=CV3Data.unique(employees.map(e=>e._supervisor)),leaders=node.level===2?`<div class="detail-field"><small>Supervisor IDs</small><b>${esc(CV3Data.unique(employees.map(e=>e.SupervisorFusionId)).join(', ')||'—')}</b></div>`:'';
-    panel.innerHTML=`<div class="detail-person-top"><span class="avatar">${esc(node.level?CV3Data.levelLabel(node.level).slice(0,2).toUpperCase():'CV')}</span><h3>${esc(node.name)}</h3><p>${esc(node.level?CV3Data.levelLabel(node.level):'CV3 workforce')}</p></div><div class="detail-fields"><div class="detail-field"><small>Employees in group</small><b>${employees.length}</b></div><div class="detail-field"><small>Direct reports represented</small><b>${node.level===2?employees.length:'—'}</b></div><div class="detail-field"><small>Total downstream employees</small><b>${employees.length}</b></div><div class="detail-field"><small>Supervisor names</small><b>${esc(reporters.join(', ')||'—')}</b></div>${leaders}<div class="detail-field"><small>Shift distribution</small><b>${esc(distribution(employees,e=>e._shift))}</b></div><div class="detail-field"><small>Employment status</small><b>${esc(distribution(employees,e=>CV3Data.statusLabel(e._status)))}</b></div></div>${node.level===2?'<button class="button button-secondary detail-action" id="filterManager">Filter this supervisor</button>':''}`;
+    if(node.leadEmployee){const lead=node.leadEmployee;panel.innerHTML=`<div class="detail-person-top"><span class="avatar">${esc(initials(lead._name))}</span><h3>${esc(lead._name||'Lead name missing')}</h3><p>${esc(lead.JobTitle||'Team Lead')}</p></div><div class="detail-fields"><div class="detail-field"><small>Role</small><b>Lead</b></div><div class="detail-field"><small>Employee ID</small><b>${esc(lead.FusionId||'—')}</b></div><div class="detail-field"><small>Supervisor</small><b>${esc(lead._supervisor||'—')}</b></div><div class="detail-field"><small>Agents reporting</small><b>${node.employees.length}</b></div><div class="detail-field"><small>Shift distribution</small><b>${esc(distribution(node.employees,e=>e._shift))}</b></div></div><button class="button button-secondary detail-action" id="chartLeadDirectory">Open lead directory record</button>`;document.getElementById('chartLeadDirectory').addEventListener('click',()=>CV3App.showEmployee(lead));return;}
+    const employees=node.employees,reporters=CV3Data.unique(employees.map(e=>e._supervisor)),newHierarchy=records.some(e=>String(e.Lead_Agent||'').trim()!==''),directReports=node.level===2?(newHierarchy?node.children.filter(child=>child.leadEmployee).length:employees.length):'—',leaders=node.level===2?`<div class="detail-field"><small>Supervisor IDs</small><b>${esc(CV3Data.unique(employees.map(e=>e.SupervisorFusionId)).join(', ')||'—')}</b></div>`:'';
+    panel.innerHTML=`<div class="detail-person-top"><span class="avatar">${esc(node.level?CV3Data.levelLabel(node.level).slice(0,2).toUpperCase():'CV')}</span><h3>${esc(node.name)}</h3><p>${esc(node.level?CV3Data.levelLabel(node.level):'CV3 workforce')}</p></div><div class="detail-fields"><div class="detail-field"><small>Employees in group</small><b>${employees.length}</b></div><div class="detail-field"><small>Direct reports represented</small><b>${directReports}</b></div><div class="detail-field"><small>Total downstream employees</small><b>${employees.length}</b></div><div class="detail-field"><small>Supervisor names</small><b>${esc(reporters.join(', ')||'—')}</b></div>${leaders}<div class="detail-field"><small>Shift distribution</small><b>${esc(distribution(employees,e=>e._shift))}</b></div><div class="detail-field"><small>Employment status</small><b>${esc(distribution(employees,e=>CV3Data.statusLabel(e._status)))}</b></div></div>${node.level===2?'<button class="button button-secondary detail-action" id="filterManager">Filter this supervisor</button>':''}`;
     const filter=document.getElementById('filterManager');if(filter)filter.addEventListener('click',()=>CV3App.setQuickFilter('supervisor',node.name));
   }
   function applyView(layout){const viewport=document.getElementById('orgViewport');viewport.setAttribute('transform',`translate(${transform.x} ${transform.y}) scale(${transform.scale})`);const svg=document.getElementById('orgSvg');svg.style.width=`${Math.max(layout.width*transform.scale,svg.parentElement.clientWidth)}px`;svg.style.height=`${Math.max(layout.height*transform.scale,svg.parentElement.clientHeight)}px`;}
   function fit(){if(!tree)return;const svg=document.getElementById('orgSvg'),layout=positions(),box=svg.parentElement.getBoundingClientRect();transform.scale=Math.min(1,(box.width-48)/layout.width);transform.x=Math.max(20,(box.width-layout.width*transform.scale)/2);transform.y=20;applyView(layout);}
   function setZoom(multiplier){if(!tree)return;const old=transform.scale;transform.scale=Math.max(.2,Math.min(1.6,old*multiplier));applyView(positions());}
-  function reveal(query){searchText=String(query||'').trim();if(!searchText){render();return;}const q=searchText.toLowerCase();const found=records.find(e=>[e._name,e.JobTitle,e._supervisor,e.FusionId,e.GlobalId].some(v=>String(v||'').toLowerCase().includes(q)));if(found){let node=tree;while(node){const child=node.children.find(c=>c.type==='employee'?c.employee._index===found._index:c.employees.some(e=>e._index===found._index));if(!child)break;expanded.add(node.key);node=child;}selectedKey=`${keyOf(1,cleanLevel(found,1)||'Unassigned · Level 1',keyOf(2,cleanLevel(found,2)||'Unassigned · Level 2',keyOf(3,cleanLevel(found,3)||'Unassigned · Level 3',keyOf(4,cleanLevel(found,4)||'Unassigned · Level 4','root'))))}/employee:${found.FusionId||'missing'}:${found._index}`;}
+  function reveal(query){searchText=String(query||'').trim();if(!searchText){render();return;}const q=searchText.toLowerCase();const found=records.find(e=>[e._name,e.JobTitle,e._supervisor,e.FusionId,e.GlobalId].some(v=>String(v||'').toLowerCase().includes(q)));let target=null;if(found){const locate=node=>{if(!node)return null;if((node.type==='employee'&&node.employee._index===found._index)||node.leadEmployee?._index===found._index)return node;for(const child of node.children){const result=locate(child);if(result)return result;}return null;};target=locate(tree);let current=target;while(current){expanded.add(current.key);current=current.parent;}if(target)selectedKey=target.key;}
     render();if(found){fit();const selected=positions().map.get(selectedKey)?.node;showDetails(selected);}
   }
   function exportEasyView(){
