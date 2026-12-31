@@ -52,7 +52,7 @@
   function groupBy(records,keyFn){const groups=new Map();for(const record of records){const key=keyFn(record)||'Not specified';if(!groups.has(key))groups.set(key,[]);groups.get(key).push(record);}return groups;}
   function csvEscape(value){const text=String(value??'');return /[",\r\n]/.test(text)?`"${text.replace(/"/g,'""')}"`:text;}
   function downloadCSV(records,columns,filename){const content='\uFEFF'+[columns.map(csvEscape).join(','),...records.map(r=>columns.map(c=>csvEscape(r[c])).join(','))].join('\r\n');const blob=new Blob([content],{type:'text/csv;charset=utf-8'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(url),1200);}
-  function statusLabel(value){const text=String(value||'').trim();if(/^a$/i.test(text))return 'Active';if(/^l$/i.test(text))return 'Leave';if(/^t$/i.test(text))return 'Terminated';if(/^i$/i.test(text))return 'Inactive';return text||'Not specified';}
+  function statusLabel(value){const text=String(value||'').trim();if(/^a$/i.test(text))return 'Active';if(/^(?:l|leave)$/i.test(text))return 'On Leave';if(/^t$/i.test(text))return 'Terminated';if(/^i$/i.test(text))return 'Inactive';return text||'Not specified';}
   function isActive(record){return /^a(?:ctive)?$/i.test(String(record._status||record['CV3 Employment Status']||record.EmploymentStatus||'').trim());}
   function levelLabel(level){return ({4:'Sr. Manager',3:'Manager',2:'Supervisor',1:'Agents'})[level]||'CV3 workforce';}
   window.CV3Data={fields,parseCSV,displayName,normalizeEmployee,unique,groupBy,csvEscape,downloadCSV,statusLabel,isActive,levelLabel};

@@ -34,10 +34,24 @@
     document.getElementById('kpiGrid').innerHTML=kpis.map(([name,value,meta,symbol])=>`<article class="kpi-card"><div class="kpi-label">${name}<span class="kpi-symbol">${symbol}</span></div><div class="kpi-number">${value.toLocaleString()}</div><div class="kpi-meta">${meta}</div></article>`).join('');
     const root=document.getElementById('dashboardCharts');
     root.innerHTML=card('Employees by supervisor','Select a team to filter the roster.',records,barChart(records,e=>e._supervisor||'Not specified','Employees by supervisor'),'wide')+
-      card('Employees by cost center','Assignments from CostCenterName.',records,barChart(records,e=>e._costName||e._cost||'Not specified','Employees by cost center'),'wide')+
       card('Employees by shift','Select a shift code to filter the roster.',records,donutChart(records))+
+      card('Employee Status Overview','Active, Terminated, and On Leave employee counts.',records,statusChart(records),'wide')+
       card('Employees by job title','Role mix in the current roster.',records,barChart(records,e=>e.JobTitle||'Not specified','Employees by job title'));
-    root.querySelectorAll('.chart-card').forEach((chart,index)=>{const field=['supervisor','cost','shift','job'][index];bindChartClicks(chart,field);});
+    root.querySelectorAll('.chart-card').forEach((chart,index)=>{const field=['supervisor','shift','status','job'][index];bindChartClicks(chart,field);});
+  }
+  function statusChart(records){
+    const normalizedStatus=e=>{
+      const status=String(e._status||e['CV3 Employment Status']||e.EmploymentStatus||'').trim();
+      if(/^a(?:ctive)?$/i.test(status))return 'Active';
+      if(/^t(?:erminated)?$/i.test(status))return 'Terminated';
+      if(/^(?:l|leave|on\s*leave)$/i.test(status))return 'On Leave';
+      return '';
+    };
+    const categories=['Active','Terminated','On Leave'];
+    const series=categories.map((name,index)=>({name,count:records.filter(e=>normalizedStatus(e)===name).length,fill:['#ffcc00','#333333','#b8b8b8'][index]}));
+    const width=540,rowHeight=31,top=8,left=150,right=40,height=series.length*rowHeight+top+8,max=Math.max(1,...series.map(item=>item.count)),barWidth=width-left-right;
+    const rows=series.map(({name,count,fill},index)=>{const y=top+index*rowHeight,bar=Math.max(count?3:0,(count/max)*barWidth);return `<g class="bar-hit" tabindex="0" role="button" aria-label="Filter by ${esc(name)}: ${count} employees" data-label="${esc(name)}"><title>${esc(name)} · ${count} employees · click to filter</title><text x="${left-9}" y="${y+15}" text-anchor="end" font-size="10" fill="#777c84">${esc(name)}</text><rect x="${left}" y="${y+4}" width="${barWidth}" height="12" rx="4" fill="#f2f3f4"/><rect class="bar-fill" x="${left}" y="${y+4}" width="${bar}" height="12" rx="4" fill="${fill}"/><text x="${Math.min(width-3,left+bar+7)}" y="${y+15}" font-size="10" font-weight="700" fill="#666b73">${count}</text><rect x="0" y="${y}" width="${width}" height="${rowHeight}" fill="transparent"/></g>`;}).join('');
+    return `<svg viewBox="0 0 ${width} ${height}" preserveAspectRatio="xMinYMin meet" aria-label="Employees by employment status">${rows}</svg>`;
   }
   window.CV3Dashboard={render};
 })();
