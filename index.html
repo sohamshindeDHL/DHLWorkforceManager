@@ -53,6 +53,7 @@
           <button class="button button-secondary" id="refreshButton" title="Refresh the default data.csv">↻ <span>Refresh CSV</span></button>
           <button class="button button-primary" id="loadCsvButton">＋ <span>Load / Update CSV</span></button>
           <a class="button button-secondary roster-download-button" href="https://dpdhl.sharepoint.com/teams/IndustrialEngineering/_layouts/15/download.aspx?SourceUrl=%2Fteams%2FIndustrialEngineering%2FShared%20Documents%2FIE_Data_Storage%2FB5%2FCV3%20Workforce%20App%2Fdata.csv" target="_blank" rel="noopener noreferrer">↓ <span>Download latest roster</span></a>
+          <div class="updated-label" id="rosterStatus" hidden><small>ROSTER STATUS</small><b id="rosterStatusText">No roster loaded</b></div>
           <input id="csvFileInput" type="file" accept=".csv,text/csv" hidden>
         </div>
       </aside>
@@ -89,6 +90,7 @@
         <section class="page-view" id="page-supervisors">
           <div class="view-heading"><div><div class="section-kicker">TEAM OWNERSHIP <span class="yellow-rule"></span></div><h2>Supervisor view</h2><p>Compare direct reports, active roster and shift assignments.</p></div><button class="button export-button" id="exportSupervisors">↓ Export CSV</button></div>
           <div class="supervisor-grid" id="supervisorGrid"></div>
+          <div class="charts-grid supervisor-charts" id="supervisorCharts"></div>
           <div class="table-card detail-table-card" id="supervisorEmployees"><div class="detail-table-head"><div><b id="supervisorTableTitle">Select a supervisor</b><p>Matching employees in the current filtered roster</p></div><button class="text-button" id="clearSupervisorSelection">Clear selection</button></div><div class="table-scroll"><table><thead><tr><th>EMPLOYEE</th><th>EMAIL</th><th>JOB TITLE</th><th>CV3 SHIFT</th><th>COST CENTER NAME</th><th>CV3 EMPLOYMENT STATUS</th><th>CV3 EMPLOYMENT TYPE</th><th>CONTACT NUMBER</th></tr></thead><tbody id="supervisorBody"></tbody></table><div class="empty-state">Choose a supervisor card to review the team.</div></div></div>
         </section>
 

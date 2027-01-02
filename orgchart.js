@@ -21,37 +21,40 @@
     return node;
   }
   function makeLeadTeams(items,parentKey){
-    const leads=items.filter(e=>String(e.Lead_Agent||'').trim().toLowerCase()==='lead');
+    const leadEmployees=items.filter(e=>String(e.Lead_Agent||'').trim().toLowerCase()==='lead');
     const agents=items.filter(e=>String(e.Lead_Agent||'').trim().toLowerCase()!=='lead');
     const leadByName=new Map();
-    const buckets=new Map(leads.map(lead=>{const bucket={lead,agents:[]};leadByName.set(normalizeLeadName(lead._name),bucket);return[lead._index,bucket];}));
-    const assignedBuckets=new Map();
-    const unassignedActive=[],termed=[],otherUnassigned=[];
+    for(const lead of leadEmployees)leadByName.set(normalizeLeadName(lead._name),lead);
+    const assignedBuckets=new Map(),unassignedActive=[],termed=[],otherUnassigned=[];
     for(const agent of agents){
       const leadName=String(agent.Lead||'').trim();
       const status=CV3Data.statusLabel(agent._status).toLowerCase();
-      if(status==='terminated'){
-        termed.push(agent);
+      if(status==='terminated'){termed.push(agent);continue;}
+      if(!leadName||/^na$/i.test(leadName)||/^open position$/i.test(leadName)){
+        if(!leadName||/^na$/i.test(leadName)){
+          if(CV3Data.isActive(agent))unassignedActive.push(agent);
+          else otherUnassigned.push(agent);
+        }else{
+          const groupName='Open Position';
+          if(!assignedBuckets.has(groupName))assignedBuckets.set(groupName,[]);
+          assignedBuckets.get(groupName).push(agent);
+        }
         continue;
       }
-      const match=leadByName.get(normalizeLeadName(leadName));
-      if(match)match.agents.push(agent);
-      else if(!leadName||/^na$/i.test(leadName)){
-        if(CV3Data.isActive(agent))unassignedActive.push(agent);
-        else otherUnassigned.push(agent);
-      }
-      else{
-        const groupName=displayLeadName(leadName)||'Unassigned Lead';
-        if(!assignedBuckets.has(groupName))assignedBuckets.set(groupName,[]);
-        assignedBuckets.get(groupName).push(agent);
-      }
+      const groupName=displayLeadName(leadName)||'Unassigned Lead';
+      if(!assignedBuckets.has(groupName))assignedBuckets.set(groupName,[]);
+      assignedBuckets.get(groupName).push(agent);
     }
-    const groups=[...buckets.values()].map(({lead,agents:team})=>({name:lead._name||'Lead name missing',leadEmployee:lead,employees:team}));
-    for(const [name,team] of assignedBuckets)groups.push({name,leadEmployee:null,employees:team});
+    const groups=[];
+    for(const [name,team] of assignedBuckets){
+      if(/^open position$/i.test(name)||team.length===0){groups.push({name,leadEmployee:null,employees:team});continue;}
+      const lead=leadByName.get(normalizeLeadName(name));
+      if(lead&&team.length>0)groups.push({name:lead._name||name,leadEmployee:lead,employees:team});
+    }
     if(unassignedActive.length)groups.push({name:'Active employees',leadEmployee:null,employees:unassignedActive});
     if(termed.length)groups.push({name:'Termed employees',leadEmployee:null,employees:termed});
     if(otherUnassigned.length)groups.push({name:'Other employment status',leadEmployee:null,employees:otherUnassigned});
-    if(!groups.length)groups.push({name:'Active employees',leadEmployee:null,employees:agents});
+    if(!groups.length)groups.push({name:'Active employees',leadEmployee:null,employees:agents.filter(e=>CV3Data.statusLabel(e._status).toLowerCase()!=='terminated')});
     return groups.map(group=>leadGroupNode(group,parentKey));
   }
   function makeLevel(items,level,parentKey){
